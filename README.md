@@ -1,7 +1,5 @@
 # INT8 dot product with ping-pong buffering
 
-[![Verify accelerator](https://github.com/nardadede/int8-pingpong-accelerator/actions/workflows/verify.yml/badge.svg)](https://github.com/nardadede/int8-pingpong-accelerator/actions/workflows/verify.yml)
-
 How many simulated cycles can a second tile buffer save on a signed INT8 dot product? This SystemVerilog accelerator runs the same vectors through the same one-MAC-per-cycle datapath in two modes. Single-buffer mode loads and computes each tile in turn. Ping-pong mode can load the next tile while the current one is being computed. The benchmark varies vector length and memory response latency and counts clock edges in Verilator.
 
 ## Measured results
@@ -44,6 +42,6 @@ Use a separate build directory when changing simulator versions, for example `ma
 
 `make benchmark` writes `build/benchmark.csv` and `build/benchmark.svg`. For a given length, the same operand vectors are used at every latency and in both modes. The simulated memory is always ready to accept a request, then delivers one pair per edge from the first beat onward. Latency is the number of edges from request acceptance to the first beat. A latency of 1 places that beat on the following edge. The CSV reports total, MAC, wait, and overlap cycles.
 
-`make verify-experiment` regenerates and compares the CSV and SVG to the committed results using the default tile size.
+`make verify-experiment` regenerates and compares the CSV and SVG to the committed results using the default tile size. The published results were reproduced locally with Verilator 5.020 on Ubuntu 24.04.
 
 `make trace` writes `build/pingpong.vcd` with a short multi-tile transaction in each mode. The waveform shows request acceptance, memory beats, and result delivery on the same clock.
