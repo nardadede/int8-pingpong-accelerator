@@ -1,6 +1,6 @@
 # RTL interface and counters
 
-`dot_accel` in `rtl/dot_accel.sv` computes `sum(a[i] * b[i])` for one job at a time. It reads a pair of signed 8-bit operands per memory response beat and returns one signed 32-bit scalar. `TILE_SIZE` is an integer parameter from 1 through 255 and defaults to 16.
+`dot_accel` in `rtl/dot_accel.sv` computes `sum(a[i] * b[i])` for one job at a time. This page describes the default `LANES=1` interface, which reads a pair of signed 8-bit operands per memory response beat and returns one signed 32-bit scalar. `TILE_SIZE` is an integer parameter from 1 through 255 and defaults to 16. The [register-controlled version](quantized-interface.md) uses `LANES=4` with packed responses and one counter increment per compute group.
 
 ## Signals and transfers
 

@@ -1,0 +1,9 @@
+rows,length,latency,mode,cycles,compute_cycles,core_wait_cycles,overlap_cycles
+16,256,1,single,2352,1024,1280,0
+16,256,1,pingpong,1392,1024,320,720
+16,256,4,single,3120,1024,2048,0
+16,256,4,pingpong,2160,1024,1088,0
+16,256,16,single,6192,1024,5120,0
+16,256,16,pingpong,5232,1024,4160,0
+16,256,64,single,18480,1024,17408,0
+16,256,64,pingpong,17520,1024,16448,0

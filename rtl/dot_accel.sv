@@ -1,5 +1,6 @@
 module dot_accel #(
-    parameter int unsigned TILE_SIZE = 16
+    parameter int unsigned TILE_SIZE = 16,
+    parameter int unsigned LANES = 1
 ) (
     input  logic        clk,
     input  logic        rst_n,
@@ -13,8 +14,8 @@ module dot_accel #(
     output logic [15:0] mem_req_base,
     output logic [7:0]  mem_req_count,
     input  logic        mem_rsp_valid,
-    input  logic [7:0]  mem_rsp_a,
-    input  logic [7:0]  mem_rsp_b,
+    input  logic [8*LANES-1:0] mem_rsp_a,
+    input  logic [8*LANES-1:0] mem_rsp_b,
 
     output logic               result_valid,
     input  logic               result_ready,
@@ -31,18 +32,26 @@ module dot_accel #(
     logic burst_pending;
     logic load_bank, compute_bank;
     logic [7:0] load_offset, compute_offset;
-    logic [1:0] bank_full;
+    logic [1:0] bank_full, bank_last;
     logic [7:0] bank_count [2];
     logic signed [7:0] bank_a [2][TILE_SIZE];
     logic signed [7:0] bank_b [2][TILE_SIZE];
 
     logic receiving, computing;
-    logic signed [15:0] product;
+    logic [8:0] load_end, compute_end;
     logic signed [31:0] accumulator, next_sum;
+
+    function automatic logic signed [31:0] multiply_pair(input logic signed [7:0] a, b);
+        logic signed [15:0] product;
+        product = a * b;
+        return 32'(product);
+    endfunction
 
     initial begin
         assert (TILE_SIZE >= 1 && TILE_SIZE <= 255)
             else $fatal(1, "TILE_SIZE must be in [1, 255]");
+        assert (LANES == 1 || LANES == 4)
+            else $fatal(1, "LANES must be 1 or 4");
     end
 
     assign job_ready = rst_n && !busy && !result_valid;
@@ -53,9 +62,20 @@ module dot_accel #(
     assign mem_req_count = remaining > 16'(TILE_SIZE) ? 8'(TILE_SIZE) : 8'(remaining);
     assign receiving = burst_pending && mem_rsp_valid;
     assign computing = busy && bank_full[compute_bank];
-    assign product = bank_a[compute_bank][INDEX_WIDTH'(compute_offset)] *
-                     bank_b[compute_bank][INDEX_WIDTH'(compute_offset)];
-    assign next_sum = accumulator + $signed({{16{product[15]}}, product});
+    assign load_end = {1'b0, load_offset} + 9'(LANES);
+    assign compute_end = {1'b0, compute_offset} + 9'(LANES);
+
+    always_comb begin
+        next_sum = accumulator;
+        for (int lane = 0; lane < LANES; ++lane) begin
+            if ({1'b0, compute_offset} + 9'(lane) < {1'b0, bank_count[compute_bank]}) begin
+                next_sum += multiply_pair(
+                    bank_a[compute_bank][INDEX_WIDTH'(compute_offset + 8'(lane))],
+                    bank_b[compute_bank][INDEX_WIDTH'(compute_offset + 8'(lane))]
+                );
+            end
+        end
+    end
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
@@ -69,6 +89,7 @@ module dot_accel #(
             load_offset    <= '0;
             compute_offset <= '0;
             bank_full      <= '0;
+            bank_last      <= '0;
             bank_count[0]  <= '0;
             bank_count[1]  <= '0;
             accumulator    <= '0;
@@ -105,18 +126,25 @@ module dot_accel #(
             if (mem_req_valid && mem_req_ready) begin
                 burst_pending         <= 1'b1;
                 bank_count[load_bank] <= mem_req_count;
+                bank_last[load_bank]  <= remaining == {8'd0, mem_req_count};
                 next_base             <= next_base + {8'd0, mem_req_count};
             end
             if (receiving) begin
-                bank_a[load_bank][INDEX_WIDTH'(load_offset)] <= $signed(mem_rsp_a);
-                bank_b[load_bank][INDEX_WIDTH'(load_offset)] <= $signed(mem_rsp_b);
-                if (load_offset + 8'd1 == bank_count[load_bank]) begin
+                for (int lane = 0; lane < LANES; ++lane) begin
+                    if ({1'b0, load_offset} + 9'(lane) < {1'b0, bank_count[load_bank]}) begin
+                        bank_a[load_bank][INDEX_WIDTH'(load_offset + 8'(lane))] <=
+                            $signed(mem_rsp_a[8*lane +: 8]);
+                        bank_b[load_bank][INDEX_WIDTH'(load_offset + 8'(lane))] <=
+                            $signed(mem_rsp_b[8*lane +: 8]);
+                    end
+                end
+                if (load_end >= {1'b0, bank_count[load_bank]}) begin
                     burst_pending       <= 1'b0;
                     bank_full[load_bank] <= 1'b1;
                     load_offset         <= '0;
                     load_bank           <= load_bank ^ pingpong;
                 end else begin
-                    load_offset <= load_offset + 8'd1;
+                    load_offset <= load_end[7:0];
                 end
             end
 
@@ -124,17 +152,17 @@ module dot_accel #(
             if (computing) begin
                 accumulator <= next_sum;
                 mac_cycles  <= mac_cycles + 32'd1;
-                if (compute_offset + 8'd1 == bank_count[compute_bank]) begin
+                if (compute_end >= {1'b0, bank_count[compute_bank]}) begin
                     bank_full[compute_bank] <= 1'b0;
                     compute_offset         <= '0;
                     compute_bank           <= compute_bank ^ pingpong;
+                    if (bank_last[compute_bank]) begin
+                        busy         <= 1'b0;
+                        result_valid <= 1'b1;
+                        result_value <= next_sum;
+                    end
                 end else begin
-                    compute_offset <= compute_offset + 8'd1;
-                end
-                if (mac_cycles + 32'd1 == {16'd0, length}) begin
-                    busy         <= 1'b0;
-                    result_valid <= 1'b1;
-                    result_value <= next_sum;
+                    compute_offset <= compute_end[7:0];
                 end
             end
         end else if (result_valid && result_ready) begin

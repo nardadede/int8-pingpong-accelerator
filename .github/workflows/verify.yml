@@ -21,7 +21,7 @@ jobs:
           verilator --version
       - name: Lint and simulate
         run: |
-          make lint test JOBS=2
+          make lint lint-quant test test-quant JOBS=2
           make lint test JOBS=2 TILE_SIZE=7
       - name: Reproduce committed benchmark and capture a waveform
-        run: make verify-experiment trace
+        run: make verify-experiment verify-quant trace

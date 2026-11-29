@@ -16,15 +16,34 @@ BENCH_SVG := $(BUILD)/benchmark.svg
 TRACE := $(BUILD)/pingpong.vcd
 
 VERILATOR_FLAGS := --top-module $(TOP) -GTILE_SIZE=$(TILE_SIZE) -Wall --assert
+QUANT_DIR := $(BUILD)/quantized
+QUANT_OBJ := $(QUANT_DIR)/obj_dir
+QUANT_SIM := $(QUANT_OBJ)/Vquant_accel
+QUANT_RTL := $(RTL) rtl/requantize.sv rtl/quant_accel.sv
+QUANT_DRIVER := $(QUANT_DIR)/quant_driver.o
+QUANT_FLAGS := --top-module quant_accel -Wall --assert
 
 .DEFAULT_GOAL := test
-.PHONY: lint test benchmark trace verify-experiment
+.PHONY: lint lint-quant test test-quant benchmark benchmark-quant trace verify-experiment verify-quant
 
 lint:
 	$(VERILATOR) --lint-only $(VERILATOR_FLAGS) $(RTL)
 
+lint-quant:
+	$(VERILATOR) --lint-only $(QUANT_FLAGS) $(QUANT_RTL)
+
 test: $(SIM)
 	$(SIM) --test
+
+test-quant: $(QUANT_SIM)
+	$(QUANT_SIM)
+
+benchmark-quant: $(QUANT_SIM)
+	$(QUANT_SIM) --bench > $(BUILD)/quantized.csv.tmp
+	mv $(BUILD)/quantized.csv.tmp $(BUILD)/quantized.csv
+
+verify-quant: benchmark-quant
+	cmp $(BUILD)/quantized.csv docs/quantized-results.csv
 
 benchmark: $(SIM)
 	$(SIM) --bench > $(BENCH_CSV).tmp
@@ -48,3 +67,13 @@ $(SIM): $(RTL) $(SIM_SOURCE) sim/dot_reference.h $(REFERENCE) Makefile
 $(REFERENCE): sim/dot_reference.c sim/dot_reference.h Makefile
 	mkdir -p $(CONFIG)
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -c $< -o $@
+
+$(QUANT_DRIVER): sw/quant_driver.c sw/quant_driver.h Makefile
+	mkdir -p $(QUANT_DIR)
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -c $< -o $@
+
+$(QUANT_SIM): $(QUANT_RTL) sim/quant_sim.cpp $(QUANT_DRIVER) $(REFERENCE) Makefile
+	$(RM) $@
+	$(VERILATOR) --cc --exe --build -j $(JOBS) $(QUANT_FLAGS) \
+		--Mdir $(QUANT_OBJ) -CFLAGS "-std=c++17 -I$(abspath sw)" $(QUANT_RTL) \
+		"$(abspath sim/quant_sim.cpp)" "$(abspath $(QUANT_DRIVER))" "$(abspath $(REFERENCE))"
