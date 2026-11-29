@@ -1,0 +1,50 @@
+VERILATOR ?= verilator
+PYTHON ?= python3
+TILE_SIZE ?= 16
+JOBS ?= 2
+
+TOP := dot_accel
+RTL := rtl/$(TOP).sv
+BUILD := build
+CONFIG := $(BUILD)/tile-$(TILE_SIZE)
+OBJ_DIR := $(CONFIG)/obj_dir
+SIM := $(OBJ_DIR)/V$(TOP)
+REFERENCE := $(CONFIG)/dot_reference.o
+SIM_SOURCE := sim/sim_main.cpp
+BENCH_CSV := $(BUILD)/benchmark.csv
+BENCH_SVG := $(BUILD)/benchmark.svg
+TRACE := $(BUILD)/pingpong.vcd
+
+VERILATOR_FLAGS := --top-module $(TOP) -GTILE_SIZE=$(TILE_SIZE) -Wall --assert
+
+.DEFAULT_GOAL := test
+.PHONY: lint test benchmark trace verify-experiment
+
+lint:
+	$(VERILATOR) --lint-only $(VERILATOR_FLAGS) $(RTL)
+
+test: $(SIM)
+	$(SIM) --test
+
+benchmark: $(SIM)
+	$(SIM) --bench > $(BENCH_CSV).tmp
+	mv $(BENCH_CSV).tmp $(BENCH_CSV)
+	$(PYTHON) scripts/summarize_benchmark.py $(BENCH_CSV) $(BENCH_SVG)
+
+verify-experiment: benchmark
+	cmp $(BENCH_CSV) docs/results.csv
+	cmp $(BENCH_SVG) docs/benchmark.svg
+
+trace: $(SIM)
+	$(SIM) --trace $(TRACE)
+
+$(SIM): $(RTL) $(SIM_SOURCE) sim/dot_reference.h $(REFERENCE) Makefile
+	# Verilator links the C object, but its generated Makefile omits it as a prerequisite.
+	$(RM) $@
+	$(VERILATOR) --cc --exe --build -j $(JOBS) --trace $(VERILATOR_FLAGS) \
+		--Mdir $(OBJ_DIR) -CFLAGS "-std=c++17 -DDOT_TILE_SIZE=$(TILE_SIZE)" $(RTL) \
+		"$(abspath $(SIM_SOURCE))" "$(abspath $(REFERENCE))"
+
+$(REFERENCE): sim/dot_reference.c sim/dot_reference.h Makefile
+	mkdir -p $(CONFIG)
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -c $< -o $@

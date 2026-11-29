@@ -1,0 +1,27 @@
+name: Verify accelerator
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install simulation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends verilator make g++ python3
+          verilator --version
+      - name: Lint and simulate
+        run: |
+          make lint test JOBS=2
+          make lint test JOBS=2 TILE_SIZE=7
+      - name: Reproduce committed benchmark and capture a waveform
+        run: make verify-experiment trace
