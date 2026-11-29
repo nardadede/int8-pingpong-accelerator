@@ -22,6 +22,10 @@ make verify-quant
 
 `test-quant` drives the RTL through the C11 driver, checks addresses and compares the written results with independent software calculations. It covers partial blocks, strided rows, request and write backpressure, signed rounding boundaries, saturation, propagation of arithmetic errors, and 64 seeded random jobs. [Register, memory, and arithmetic contract](docs/quantized-interface.md)
 
+## Verification
+
+The verification experiment measures which requantizer conditions the seeded random suite reaches, fills coverage gaps with directed vectors and builds eight intentionally faulty RTL variants to measure which tests detect each defect. Run `make verify-coverage` to reproduce the [coverage and mutation report](docs/verification-results.md). [Verification methodology](docs/verification.md)
+
 ## Standalone buffering experiment
 
 How many simulated cycles can a second tile buffer save on a signed INT8 dot product? This SystemVerilog accelerator runs the same vectors through the same one-MAC-per-cycle datapath in two modes. Single-buffer mode loads and computes each tile in turn. Ping-pong mode can load the next tile while the current one is being computed. The benchmark varies vector length and memory response latency and counts clock edges in Verilator.

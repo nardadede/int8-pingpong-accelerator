@@ -25,3 +25,5 @@ jobs:
           make lint test JOBS=2 TILE_SIZE=7
       - name: Reproduce committed benchmark and capture a waveform
         run: make verify-experiment verify-quant trace
+      - name: Reproduce functional coverage and mutation results
+        run: make verify-coverage JOBS=2

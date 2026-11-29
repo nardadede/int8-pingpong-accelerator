@@ -22,9 +22,14 @@ QUANT_SIM := $(QUANT_OBJ)/Vquant_accel
 QUANT_RTL := $(RTL) rtl/requantize.sv rtl/quant_accel.sv
 QUANT_DRIVER := $(QUANT_DIR)/quant_driver.o
 QUANT_FLAGS := --top-module quant_accel -Wall --assert
+REQUANT_RTL ?= rtl/requantize.sv
+REQUANT_OBJ := $(BUILD)/requant/obj_dir
+REQUANT_SIM := $(REQUANT_OBJ)/Vrequantize
+VERIFICATION_REPORT := $(BUILD)/verification.md
 
 .DEFAULT_GOAL := test
 .PHONY: lint lint-quant test test-quant benchmark benchmark-quant trace verify-experiment verify-quant
+.PHONY: build-requant build-quant coverage verify-coverage
 
 lint:
 	$(VERILATOR) --lint-only $(VERILATOR_FLAGS) $(RTL)
@@ -37,6 +42,17 @@ test: $(SIM)
 
 test-quant: $(QUANT_SIM)
 	$(QUANT_SIM)
+
+build-quant: $(QUANT_SIM)
+
+build-requant: $(REQUANT_SIM)
+
+coverage:
+	$(PYTHON) scripts/verify_coverage.py --build "$(abspath $(BUILD))" --jobs "$(JOBS)" \
+		--verilator "$(VERILATOR)" --make "$(MAKE)"
+
+verify-coverage: coverage
+	cmp "$(VERIFICATION_REPORT)" docs/verification-results.md
 
 benchmark-quant: $(QUANT_SIM)
 	$(QUANT_SIM) --bench > $(BUILD)/quantized.csv.tmp
@@ -72,8 +88,14 @@ $(QUANT_DRIVER): sw/quant_driver.c sw/quant_driver.h Makefile
 	mkdir -p $(QUANT_DIR)
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -c $< -o $@
 
-$(QUANT_SIM): $(QUANT_RTL) sim/quant_sim.cpp $(QUANT_DRIVER) $(REFERENCE) Makefile
+$(QUANT_SIM): $(QUANT_RTL) sim/quant_sim.cpp sim/requant_reference.h $(QUANT_DRIVER) $(REFERENCE) Makefile
 	$(RM) $@
 	$(VERILATOR) --cc --exe --build -j $(JOBS) $(QUANT_FLAGS) \
 		--Mdir $(QUANT_OBJ) -CFLAGS "-std=c++17 -I$(abspath sw)" $(QUANT_RTL) \
 		"$(abspath sim/quant_sim.cpp)" "$(abspath $(QUANT_DRIVER))" "$(abspath $(REFERENCE))"
+
+$(REQUANT_SIM): $(REQUANT_RTL) sim/requant_verify.cpp sim/requant_reference.h Makefile
+	mkdir -p $(REQUANT_OBJ)
+	$(RM) $@
+	$(VERILATOR) --cc --exe --build -j $(JOBS) --top-module requantize -Wall \
+		--Mdir $(REQUANT_OBJ) -CFLAGS "-std=c++17" "$(REQUANT_RTL)" "$(abspath sim/requant_verify.cpp)"

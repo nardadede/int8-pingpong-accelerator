@@ -1,6 +1,7 @@
 #include "Vquant_accel.h"
 #include "dot_reference.h"
 #include "quant_driver.h"
+#include "requant_reference.h"
 #include "verilated.h"
 
 #include <algorithm>
@@ -21,18 +22,6 @@ void check(bool condition, const char *message)
 {
     if (!condition)
         throw std::runtime_error(message);
-}
-
-// Divide and correct truncation toward zero to model an arithmetic right shift.
-int8_t reference(int32_t value, int32_t multiplier, unsigned shift,
-                 int8_t zero_point, bool double_round)
-{
-    const int64_t divisor = int64_t{1} << shift;
-    int64_t numerator = int64_t{value} * multiplier + divisor / 2;
-    if (double_round && shift > 31)
-        numerator += value < 0 ? -(int64_t{1} << 30) : (int64_t{1} << 30);
-    const int64_t scaled = numerator / divisor - (numerator % divisor < 0);
-    return static_cast<int8_t>(std::clamp(scaled + zero_point, int64_t{-128}, int64_t{127}));
 }
 
 struct Link {
@@ -93,9 +82,10 @@ public:
                 b[i] = signed_byte(memory_.at(job.src_b + offset));
             }
             const auto sum = dot_reference(a.data(), b.data(), a.size());
-            const auto expected = reference(sum, job.multiplier, job.shift,
-                                            job.zero_point, job.double_round);
-            check(memory_.at(job.dst + row) == static_cast<uint8_t>(expected),
+            const auto expected = requant_reference(sum, job.multiplier, job.shift,
+                                                    job.zero_point, job.double_round);
+            check(!expected.error, "test vector requires an invalid conversion");
+            check(memory_.at(job.dst + row) == static_cast<uint8_t>(expected.result),
                   "written result differs from independent reference");
         }
         check(memory_.at(job.dst - 1) == 0x5a && memory_.at(job.dst + job.rows) == 0x5a,
